@@ -15,8 +15,6 @@
         "title": "dynamic-info",
         "width": 600,
         "height": 400,
-        "x": 660,
-        "y": 0,
         "transparent": true,  
         "decorations": false,
         "shadow": false,
@@ -36,6 +34,8 @@
     "windows": {
       "nsis": {
         "installerHooks": "hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
         "languages": ["English"]
       }
     },

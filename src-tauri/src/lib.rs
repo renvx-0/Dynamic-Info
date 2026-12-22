@@ -1,10 +1,22 @@
-use tauri::Manager;
-use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn};
+use tauri::{
+    Manager,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+};
+use windows::{
+    Win32::{
+        Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
+        Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn},
+        System::Threading::CreateMutexW,
+    },
+    core::w,
+};
 mod glass;
 mod icons;
 mod launch;
 mod notifications;
 mod tint;
+mod toast_ids;
 mod windhawk;
 use notifications::get_notifications;
 
@@ -51,15 +63,52 @@ fn set_island_shape(
     Ok(())
 }
 
+fn centered_x(monitor_x: i32, monitor_width: u32, window_width: f64) -> i32 {
+    monitor_x + ((monitor_width as f64 - window_width) / 2.0).round() as i32
+}
+
+pub(crate) fn center(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let Some(monitor) = window.primary_monitor()? else { return Ok(()) };
+    let width = window.outer_size()?.width as f64 / window.scale_factor()? * monitor.scale_factor();
+    let x = centered_x(monitor.position().x, monitor.size().width, width);
+    window.set_position(tauri::PhysicalPosition::new(x, monitor.position().y))
+}
+
+fn already_running() -> bool {
+    unsafe { CreateMutexW(None, false, w!("DynamicInfoIsland")).is_ok() && GetLastError() == ERROR_ALREADY_EXISTS }
+}
+
+fn add_tray(app: &tauri::App) -> tauri::Result<()> {
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let mut tray = TrayIconBuilder::new()
+        .tooltip("Dynamic Info")
+        .menu(&Menu::with_items(app, &[&quit])?)
+        .on_menu_event(|app, event| {
+            if event.id() == "quit" {
+                app.exit(0);
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if !cfg!(debug_assertions) && already_running() {
+        return;
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![set_island_shape, get_notifications, launch::open_app])
         .setup(|app| {
             let window = app.get_webview_window("main").ok_or("No hay ventana principal")?;
-            let size = window.inner_size()?;
-            if let Err(e) = glass::attach(window.hwnd()?, size.width as f32, size.height as f32) {
+            center(&window)?;
+            add_tray(app)?;
+            if let Err(e) = glass::attach(window.hwnd()?) {
                 eprintln!("No se pudo crear el cristal: {e}");
             }
 
@@ -73,4 +122,18 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::centered_x;
+
+    #[test]
+    fn centers_on_any_screen() {
+        assert_eq!(centered_x(0, 1920, 600.0), 660);
+        assert_eq!(centered_x(0, 1520, 600.0), 460);
+        assert_eq!(centered_x(0, 1920, 750.0), 585);
+        assert_eq!(centered_x(0, 3840, 900.0), 1470);
+        assert_eq!(centered_x(-1080, 1080, 600.0), -840);
+    }
 }

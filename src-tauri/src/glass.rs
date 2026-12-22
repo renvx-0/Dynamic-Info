@@ -58,7 +58,7 @@ thread_local! {
     static GLASS: RefCell<Option<Glass>> = const { RefCell::new(None) };
 }
 
-pub fn attach(hwnd: HWND, width: f32, height: f32) -> Result<()> {
+pub fn attach(hwnd: HWND) -> Result<()> {
     unsafe {
         if let Ok(queue) = CreateDispatcherQueueController(DispatcherQueueOptions {
             dwSize: size_of::<DispatcherQueueOptions>() as u32,
@@ -74,15 +74,15 @@ pub fn attach(hwnd: HWND, width: f32, height: f32) -> Result<()> {
 
     let compositor = Compositor::new()?;
     let target = unsafe { compositor.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(hwnd, false)? };
-    let size = Vector2 { X: width, Y: height };
+    let full = Vector2 { X: 1.0, Y: 1.0 };
     let outline = compositor.CreatePathGeometry()?;
 
     let root = compositor.CreateContainerVisual()?;
-    root.SetSize(size)?;
+    root.SetRelativeSizeAdjustment(full)?;
     root.SetClip(&compositor.CreateGeometricClipWithGeometry(&outline)?)?;
 
     let backdrop = compositor.CreateSpriteVisual()?;
-    backdrop.SetSize(size)?;
+    backdrop.SetRelativeSizeAdjustment(full)?;
     let brush = glass_brush(&compositor).or_else(|e| {
         eprintln!("Sin desenfoque, uso un color liso: {e}");
         compositor.CreateColorBrushWithColor(Color { A: 255, R: 28, G: 28, B: 28 })?.cast()
@@ -94,7 +94,7 @@ pub fn attach(hwnd: HWND, width: f32, height: f32) -> Result<()> {
     border.SetStrokeBrush(&compositor.CreateColorBrushWithColor(Color { A: BORDER_ALPHA, R: 255, G: 255, B: 255 })?)?;
     border.SetStrokeThickness(2.0)?;
     let border_layer = compositor.CreateShapeVisual()?;
-    border_layer.SetSize(size)?;
+    border_layer.SetRelativeSizeAdjustment(full)?;
     border_layer.Shapes()?.Append(&border)?;
     root.Children()?.InsertAtTop(&border_layer)?;
 

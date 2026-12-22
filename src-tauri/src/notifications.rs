@@ -1,9 +1,13 @@
+use crate::toast_ids::ToastIds;
 use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};
 use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, UserNotification};
-use tauri::Emitter;
-use windows::Foundation::TypedEventHandler;
-use windows::UI::Notifications::{UserNotificationChangedEventArgs, UserNotificationChangedKind};
-use windows::core::Ref;
+use windows::Win32::Foundation::E_ACCESSDENIED;
+use tauri::{Emitter, Manager};
+use std::collections::HashSet;
+use std::time::Duration;
+
+const CHECK_EVERY: Duration = Duration::from_millis(200);
+const SLOW_CHECK_EVERY: Duration = Duration::from_secs(3);
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,22 +46,61 @@ fn read_notification(n: &UserNotification) -> windows::core::Result<Notification
 
 pub fn watch(app: tauri::AppHandle) -> windows::core::Result<()> {
     let listener = UserNotificationListener::Current()?;
-    let reader = listener.clone();
+    if listener.RequestAccessAsync()?.join()? != UserNotificationListenerAccessStatus::Allowed {
+        return Err(E_ACCESSDENIED.into());
+    }
 
-    let handler = TypedEventHandler::new(move |_, args: Ref<UserNotificationChangedEventArgs>| {
-        let args = args.ok()?;
-        if args.ChangeKind()? == UserNotificationChangedKind::Added {
-            let notification = reader
-            .GetNotification(args.UserNotificationId()?)
-            .and_then(|n| read_notification(&n))
-            .inspect_err(|e| eprintln!("No se pudo leer el aviso: {e}"))?;
+    let mut toasts = ToastIds::open();
+    let mut seen: Option<HashSet<u32>> = None;
+    loop {
+        // Asking the listener for the whole list takes seconds on some PCs.
+        let ids = toasts.as_ref().and_then(ToastIds::read);
+        let wait = if ids.is_some() { CHECK_EVERY } else { SLOW_CHECK_EVERY };
+        if ids.is_none() {
+            toasts = ToastIds::open();
+        }
+
+        if let Some(ids) = ids.or_else(|| listed_ids(&listener).ok()) {
+            if let Some(seen) = &seen {
+                for id in ids.iter().filter(|id| !seen.contains(id)) {
+                    if let Some(n) = find(&listener, *id) {
+                        show(&app, &n);
+                    }
+                }
+            }
+            seen = Some(ids.into_iter().collect());
+        }
+        std::thread::sleep(wait);
+    }
+}
+
+fn listed_ids(listener: &UserNotificationListener) -> windows::core::Result<Vec<u32>> {
+    let list = listener.GetNotificationsAsync(NotificationKinds::Toast)?.join()?;
+    let mut ids: Vec<u32> = list.into_iter().filter_map(|n| n.Id().ok()).collect();
+    ids.sort();
+    Ok(ids)
+}
+
+fn find(listener: &UserNotificationListener, id: u32) -> Option<UserNotification> {
+    for _ in 0..5 {
+        if let Ok(n) = listener.GetNotification(id) {
+            return Some(n);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    None
+}
+
+fn show(app: &tauri::AppHandle, n: &UserNotification) {
+    match read_notification(n) {
+        Ok(notification) => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = crate::center(&window);
+            }
             let _ = app.emit("notification", notification);
         }
-        Ok(())
-    });
-
-    listener.NotificationChanged(&handler)?;
-    Ok(())
+        Err(e) => eprintln!("No se pudo leer el aviso: {e}"),
+    }
 }
 
 #[tauri::command(async)]
