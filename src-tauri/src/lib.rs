@@ -78,7 +78,6 @@ pub(crate) fn center(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     window.set_position(tauri::PhysicalPosition::new(x, monitor.position().y))
 }
 
-// Al activarse la ventana, Windows pinta una barra de titulo detras de la isla. Con lParam -1 no la pinta
 unsafe extern "system" fn hide_title_bar(
     hwnd: HWND,
     message: u32,

@@ -32,15 +32,16 @@ fn read_notification(n: &UserNotification) -> windows::core::Result<Notification
         lines.push(text.Text()?.to_string());
     }
 
-    let app_id = n.AppInfo()?.AppUserModelId()?;
+    let app_id = n.AppInfo()?.AppUserModelId()?.to_string();
+    let app = n.AppInfo()?.DisplayInfo()?.DisplayName()?.to_string();
 
     Ok(Notification {
         id: n.Id()?,
-        app: n.AppInfo()?.DisplayInfo()?.DisplayName()?.to_string(),
         title: lines.first().cloned().unwrap_or_default(),
         body: lines.get(1..).unwrap_or_default().join(" "),
-        icon: crate::icons::read_icon(&app_id).ok(),
-        app_id: app_id.to_string(),
+        icon: crate::icons::read_icon(&app_id, &app).ok(),
+        app,
+        app_id,
     })
 }
 
@@ -53,7 +54,6 @@ pub fn watch(app: tauri::AppHandle) -> windows::core::Result<()> {
     let mut toasts = ToastIds::open();
     let mut seen: Option<HashSet<u32>> = None;
     loop {
-        // Asking the listener for the whole list takes seconds on some PCs.
         let ids = toasts.as_ref().and_then(ToastIds::read);
         let wait = if ids.is_some() { CHECK_EVERY } else { SLOW_CHECK_EVERY };
         if ids.is_none() {

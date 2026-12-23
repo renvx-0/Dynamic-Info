@@ -10,8 +10,8 @@ use windows::core::{Error, HSTRING, Result};
 
 const SIDE: i32 = 128;
 
-pub fn read_icon(app_id: &HSTRING) -> Result<String> {
-    let mut pixels = icon_pixels(app_id)?;
+pub fn read_icon(app_id: &str, app: &str) -> Result<String> {
+    let mut pixels = icon_pixels(&crate::launch::app_path(app_id, app)?)?;
     unpremultiply(&mut pixels);
     if let Some(tint) = crate::windhawk::icon_tint() {
         crate::tint::apply(&tint, &mut pixels);
@@ -19,8 +19,7 @@ pub fn read_icon(app_id: &HSTRING) -> Result<String> {
     to_png(&pixels)
 }
 
-fn icon_pixels(app_id: &HSTRING) -> Result<Vec<u8>> {
-    let path = HSTRING::from(format!("shell:AppsFolder\\{app_id}"));
+fn icon_pixels(path: &HSTRING) -> Result<Vec<u8>> {
     let mut pixels = vec![0u8; (SIDE * SIDE * 4) as usize];
     let mut info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -35,7 +34,7 @@ fn icon_pixels(app_id: &HSTRING) -> Result<Vec<u8>> {
     };
 
     unsafe {
-        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&path, None)?;
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(path, None)?;
         let bitmap = item.GetImage(SIZE { cx: SIDE, cy: SIDE }, SIIGBF_ICONONLY)?;
         let screen = GetDC(None);
         let rows = GetDIBits(

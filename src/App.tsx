@@ -103,7 +103,6 @@ export default function App() {
 
     const isFirst = !busy.current
     busy.current = true
-    // espera a que el texto se oculte para que no se vea el cambio
     schedule([[isFirst ? 0 : 250, () => setNotification(next)], [0, "logo"], [500, "notification"], [5500, showNext]])
   }
 
@@ -118,7 +117,7 @@ export default function App() {
 
   function openNotification() {
     closeNotification()
-    if (notification) invoke("open_app", { appId: notification.appId }).catch(console.error)
+    if (notification) invoke("open_app", { appId: notification.appId, app: notification.app }).catch(console.error)
   }
 
   useEffect(() => {
