@@ -4,10 +4,9 @@ import { invoke } from "@tauri-apps/api/core"
 import { animate, motion, useMotionValue, useTransform } from "motion/react"
 import { listen } from "@tauri-apps/api/event"
 
-type AppNotification = { id: number; app: string; appId: string; title: string; body: string; icon: string | null } // Plantilla de notificacion
-type View = "hidden" | "logo" | "notification" | "music" | "minified" // diferentes estados de la isla
+type AppNotification = { id: number; app: string; appId: string; title: string; body: string; icon: string | null }
+type View = "hidden" | "logo" | "notification" | "music" | "minified"
 
-// Estilo de la isla dependiendo del estado
 const shapes = {
   hidden: { width: 36, height: 0, radius: 14, padding: 6, icon: 24 },
   logo: { width: 36, height: 36, radius: 14, padding: 6, icon: 24 },
@@ -21,10 +20,9 @@ const grow = {
   height: { type: "spring", visualDuration: 0.38, bounce: 0.48 },
   icon: { type: "spring", visualDuration: 0.36, bounce: 0.42, delay: 0.03 },
 } as const
-// animacion disminuirse
+
 const shrinkSpring = { type: "spring", visualDuration: 0.3, bounce: 0.15 } as const
 const shrink = { width: shrinkSpring, height: shrinkSpring, icon: shrinkSpring }
-// animacion oculto
 const hideSpring = { type: "spring", visualDuration: 0.25, bounce: 0 } as const
 const hide = { width: hideSpring, height: hideSpring, icon: hideSpring }
 
@@ -32,10 +30,13 @@ const WINDOW_WIDTH = 600
 const STAGE_HEIGHT = 96
 
 export default function App() {
-  const [view, setView] = useState<View>("hidden") // estado
-  const [notification, setNotification] = useState<AppNotification | null>(null) // notificacion actual
+  const [view, setView] = useState<View>("hidden")
+  const [notification, setNotification] = useState<AppNotification | null>(null)
   let timers = useRef<number[]>([]) // contadores de la animacion, para cancelarlos si el usuario interactua
-  let previousView = useRef<View>("hidden") // animacion anterior
+  let previousView = useRef<View>("hidden")
+
+  const queue = useRef<AppNotification[]>([])
+  const busy = useRef(false)
 
   const width = useMotionValue(shapes.hidden.width)
   const height = useMotionValue(shapes.hidden.height)
@@ -86,26 +87,33 @@ export default function App() {
     return shape.on("change", sendShape)
   }, [])
 
-  function schedule(steps: [number, View][]) {
+  function schedule(steps: [number, View | (() => void) ][]) {
     timers.current.forEach(clearTimeout)
-    timers.current = steps.map(([ms, next]) => setTimeout(() => setView(next), ms))
+    timers.current = steps.map(([ms, next]) => setTimeout(() => typeof next == "function" ? next() : setView(next), ms))
   }
 
-  function showNotification(nextNotification: AppNotification) {
-    setNotification(nextNotification)
-    schedule([
-      [0, "logo"],
-      [500, "notification"],
-      [5500, "logo"],
-      [6700, "hidden"],
-    ])
+  function showNext() {
+    const next = queue.current.shift()
+
+    if (!next) {
+      busy.current = false
+      schedule([[0, "logo"], [1200, "hidden"]])
+      return
+    }
+
+    const isFirst = !busy.current
+    busy.current = true
+    // espera a que el texto se oculte para que no se vea el cambio
+    schedule([[isFirst ? 0 : 250, () => setNotification(next)], [0, "logo"], [500, "notification"], [5500, showNext]])
   }
 
   function closeNotification() {
-    schedule([
-      [0, "logo"],
-      [250, "hidden"]
-    ])
+    if (view === "notification") {
+      showNext()
+    } else {
+      queue.current = []
+      showNext()
+    }
   }
 
   function openNotification() {
@@ -115,7 +123,8 @@ export default function App() {
 
   useEffect(() => {
     const unlisten = listen<AppNotification>("notification", (event) => {
-      showNotification(event.payload)
+      queue.current.push(event.payload)
+      if (!busy.current) showNext()
     })
     return () => {
       unlisten.then((stop) => stop())
@@ -140,14 +149,12 @@ export default function App() {
   return (
     <div
       onClick={() => {
-        if (view === "minified") setView("music")
-        if (view === "music") setView("minified")
         if (view === "notification") openNotification()
-        if (view === "logo") schedule([[0, "notification"]])
+        if (view === "logo") schedule([[0, "notification"], [5500, showNext]])
       }}
       onContextMenu={(event) => {
         event.preventDefault()
-        if (view === "notification") closeNotification()
+        closeNotification()
       }}
       onPointerDown={() => animate(press, 0.97, shrinkSpring)}
       onPointerUp={() => animate(press, 1, shrinkSpring)}

@@ -5,9 +5,13 @@ use tauri::{
 };
 use windows::{
     Win32::{
-        Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
+        Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn},
         System::Threading::CreateMutexW,
+        UI::{
+            Shell::{DefSubclassProc, SetWindowSubclass},
+            WindowsAndMessaging::WM_NCACTIVATE,
+        },
     },
     core::w,
 };
@@ -74,6 +78,19 @@ pub(crate) fn center(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     window.set_position(tauri::PhysicalPosition::new(x, monitor.position().y))
 }
 
+// Al activarse la ventana, Windows pinta una barra de titulo detras de la isla. Con lParam -1 no la pinta
+unsafe extern "system" fn hide_title_bar(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    let lparam = if message == WM_NCACTIVATE { LPARAM(-1) } else { lparam };
+    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+}
+
 fn already_running() -> bool {
     unsafe { CreateMutexW(None, false, w!("DynamicInfoIsland")).is_ok() && GetLastError() == ERROR_ALREADY_EXISTS }
 }
@@ -106,6 +123,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![set_island_shape, get_notifications, launch::open_app])
         .setup(|app| {
             let window = app.get_webview_window("main").ok_or("No hay ventana principal")?;
+
+            if !unsafe { SetWindowSubclass(window.hwnd()?, Some(hide_title_bar), 1, 0) }.as_bool() {
+                eprintln!("No se pudo ocultar la barra de titulo");
+            }
             center(&window)?;
             add_tray(app)?;
             if let Err(e) = glass::attach(window.hwnd()?) {

@@ -1,6 +1,6 @@
 [package]
 name = "dynamic-info"
-version = "0.1.0"
+version = "0.1.2"
 description = "A Dynamic Island for Windows notifications"
 authors = ["renvx"]
 license = "MIT"
