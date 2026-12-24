@@ -36,6 +36,7 @@ use windows_numerics::{Vector2, Vector3};
 
 const BLUR: f32 = 30.0;
 const LUMINOSITY: f32 = 0.11;
+const BORDER: f32 = 2.0;
 const BORDER_ALPHA: u8 = 0x20;
 pub const EAR: f32 = 7.0;
 
@@ -92,7 +93,7 @@ pub fn attach(hwnd: HWND) -> Result<()> {
 
     let border = compositor.CreateSpriteShapeWithGeometry(&outline)?;
     border.SetStrokeBrush(&compositor.CreateColorBrushWithColor(Color { A: BORDER_ALPHA, R: 255, G: 255, B: 255 })?)?;
-    border.SetStrokeThickness(2.0)?;
+    border.SetStrokeThickness(BORDER)?;
     let border_layer = compositor.CreateShapeVisual()?;
     border_layer.SetRelativeSizeAdjustment(full)?;
     border_layer.Shapes()?.Append(&border)?;
@@ -164,7 +165,8 @@ fn outline(factory: &ID2D1Factory, shape: Shape) -> Result<ID2D1Geometry> {
         let sink = path.Open()?;
         let curve = |a, b, end| sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: a, point2: b, point3: end });
 
-        sink.BeginFigure(p(left - ear, 0.0), D2D1_FIGURE_BEGIN_FILLED);
+        sink.BeginFigure(p(left - ear, -BORDER), D2D1_FIGURE_BEGIN_FILLED);
+        sink.AddLine(p(left - ear, 0.0));
         curve(p(left - e, 0.0), p(left, e), p(left, ear));
         sink.AddLine(p(left, height - corner));
         curve(p(left, height - c), p(left + c, height), p(left + corner, height));
@@ -172,6 +174,7 @@ fn outline(factory: &ID2D1Factory, shape: Shape) -> Result<ID2D1Geometry> {
         curve(p(right - c, height), p(right, height - c), p(right, height - corner));
         sink.AddLine(p(right, ear));
         curve(p(right, e), p(right + e, 0.0), p(right + ear, 0.0));
+        sink.AddLine(p(right + ear, -BORDER));
         sink.EndFigure(D2D1_FIGURE_END_CLOSED);
         sink.Close()?;
         path.cast()
