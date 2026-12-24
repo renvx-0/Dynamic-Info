@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import "./App.css"
 import { invoke } from "@tauri-apps/api/core"
-import { animate, motion, useMotionValue, useTransform } from "motion/react"
+import { animate, AnimatePresence, motion, useMotionValue, useTransform } from "motion/react"
 import { listen } from "@tauri-apps/api/event"
 
 type AppNotification = { id: number; app: string; appId: string; title: string; body: string; icon: string | null }
@@ -103,7 +103,7 @@ export default function App() {
 
     const isFirst = !busy.current
     busy.current = true
-    schedule([[isFirst ? 0 : 250, () => setNotification(next)], [0, "logo"], [500, "notification"], [5500, showNext]])
+    schedule([[isFirst ? 0 : 75, () => setNotification(next)], [0, "logo"], [500, "notification"], [5500, showNext]])
   }
 
   function closeNotification() {
@@ -163,12 +163,23 @@ export default function App() {
     >
       <motion.div className="absolute inset-0" style={{ clipPath }}>
         <motion.div
-          className={`absolute size-9 origin-top-left overflow-hidden rounded-[10px] flex items-center justify-center ${notification?.icon ? "" : "bg-white/15"}`}
+          className="absolute size-9 origin-top-left overflow-hidden rounded-[10px]"
           style={{ x: iconX, y: iconY, scale: iconScale }}
         >
-          {notification?.icon
-            ? <img src={notification.icon} alt="" draggable={false} className="size-full object-contain" />
-            : <span className="text-lg font-semibold">{notification?.app.charAt(0)}</span>}
+          <AnimatePresence>
+            <motion.div
+              key={notification?.id}
+              className={`absolute inset-0 flex items-center justify-center ${notification?.icon ? "" : "bg-white/15"}`}
+              initial={{ opacity: 0, filter: "blur(5px)" }}
+              animate={{ opacity: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, filter: "blur(5px)" }}
+              transition={{ duration: 0.25 }}
+            >
+              {notification?.icon
+                ? <img src={notification.icon} alt="" draggable={false} className="size-full object-contain" />
+                : <span className="text-lg font-semibold">{notification?.app.charAt(0)}</span>}
+            </motion.div>
+          </AnimatePresence>
         </motion.div>
 
         <motion.div className="absolute" style={{ x: textX, y: textY }}>
